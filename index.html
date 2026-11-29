@@ -130,7 +130,7 @@ tr.done td.tk .in{text-decoration:none;color:#1f8a43}
 <div id="ghost"></div><div id="mark"></div><div id="toast"></div>
 <input type="file" id="imp" accept=".json,application/json" style="display:none">
 <input type="file" id="ldf" accept=".json,.html,application/json,text/html" style="display:none">
-<div id="boot"><h1>📦 執貨清單</h1><p>第一次用，要揀資料來源。之後會記住，每次打開自動載入。</p><button id="bootDrive">☁ 連接 Google Drive（揀 PickList_data.json）</button><p id="bootNoDrive" style="display:none">（未設定 Google Drive，暫時只可以手動揀檔）</p><button id="bootManual" class="sec">📂 手動揀檔（PickList_data.json 或 PickList.html）</button><p>資料只會儲存喺呢部手機，唔會上載去其他地方。</p></div>
+<div id="boot"><h1>📦 執貨清單</h1><p id="bootMsg">揀最新嘅 PickList_data.json（或 PickList.html），可以直接喺 Google Drive 揀。</p><button id="bootDrive">☁ 連接 Google Drive（揀 PickList_data.json）</button><p id="bootNoDrive" style="display:none">（未設定 Google Drive，暫時只可以手動揀檔）</p><button id="bootManual">📂 揀最新檔案</button><button id="bootCont" class="sec" style="display:none">繼續用上次資料</button><p>資料只會儲存喺呢部手機，唔會上載去其他地方。</p></div>
 
 <script id="data" type="application/json">__DATA_JSON__</script>
 <script id="defaults" type="application/json">__DEFAULTS_JSON__</script>
@@ -890,6 +890,7 @@ if (WEB) WEB.mount({ toast: toast });
     var p = parsePayload(text);
     ls(K_DATA, JSON.stringify(p));
     ls(K_META, JSON.stringify(m));
+    try { sessionStorage.setItem('pl:just', '1'); } catch(e){}
     location.reload();
   }
 
@@ -1016,17 +1017,20 @@ if (WEB) WEB.mount({ toast: toast });
     return;
   }
 
-  /* ---------- 有資料：開清單，並加 🔄 同設定選項 ---------- */
+  function startList(){ plMain(payload.data, payload.defaults || null, WEB); }
+
+  /* ---------- 有資料：開清單，並加 🔄／📂 同設定選項 ---------- */
   var WEB = {
     mount: function(api2){
       ui = api2;
       var top = document.getElementById('top'), grow = top.querySelector('.grow');
-      var btn = document.createElement('button'); btn.id = 'drv'; btn.title = '攞最新資料'; btn.textContent = '🔄';
+      var btn = document.createElement('button'); btn.id = 'drv'; btn.title = hasDrive ? '攞最新資料' : '揀最新檔案'; btn.textContent = hasDrive ? '🔄' : '📂';
       top.insertBefore(btn, grow);
       var info = document.createElement('span'); info.id = 'dinfo'; info.textContent = srcText();
       top.insertBefore(info, document.getElementById('chips'));
       btn.onclick = function(){
         if (!hasDrive) { pickManual(); return; }
+        if (!hasDrive) return;
         btn.textContent = '⏳';
         sync({}).then(function(r){ if (r === 'same') say('已經係最新（' + fmt(meta().modifiedTime) + '）'); })
           .catch(function(e){ say(e.message, 3200); }).then(function(){ btn.textContent = '🔄'; });
@@ -1043,7 +1047,16 @@ if (WEB) WEB.mount({ toast: toast });
       if (b2) b2.onclick = pickManual;
     }
   };
-  plMain(payload.data, payload.defaults || null, WEB);
+  /* ---------- 開始：冇設定 Drive 就每次先問揀檔（可以揀繼續用上次資料） ---------- */
+  var just = false; try { just = sessionStorage.getItem('pl:just') === '1'; sessionStorage.removeItem('pl:just'); } catch(e){}
+  if (!hasDrive && !just) {   // 冇設定 Drive：每次打開都先問揀檔（啱啱揀完檔就唔使再問）
+    var bt = document.getElementById('boot'), bc = document.getElementById('bootCont');
+    document.getElementById('bootDrive').style.display = 'none';
+    bc.textContent = '繼續用上次資料（' + (srcText().replace(/^資料（[^）]*）：/, '') || '時間不明') + '）';
+    bc.style.display = 'block'; bt.style.display = 'block';
+    document.getElementById('bootManual').onclick = pickManual;
+    bc.onclick = function(){ bt.style.display = 'none'; startList(); };
+  } else startList();   // 有設定 Drive：直接開清單
 })();
 </script>
 </body>
