@@ -16,6 +16,7 @@ body{display:flex;flex-direction:column;overflow:hidden;font:13px/1.25 -apple-sy
 #top button:active{background:#4b5563}
 #top select{padding:0 4px}
 #top button#st{min-width:60px}
+#top button:disabled{opacity:.35}
 #top button#st.todo{background:#0ea5e9}
 #top button#st.done{background:#16a34a}
 #top .grow{flex:1}
@@ -59,7 +60,7 @@ td.ra .in>span{flex:none;min-width:0;overflow:visible;text-overflow:clip;text-al
 #srow input:focus{background:#fff;box-shadow:inset 0 0 0 2px #0ea5e9}
 .tk{text-align:center;cursor:pointer;touch-action:pan-x pan-y}
 .tk .in{align-items:center;justify-content:center;font-size:1.5em;line-height:1}
-tr.rd td:not(.kf):not(.tk){background:#bfdbfe!important}
+tr.rd:not(.done) td:not(.kf):not(.tk){background:#bfdbfe!important}
 tr.done td:not(.kf){background:#d6f2dc!important;color:#2f5f3d}
 tr.done td:not(.kf) .in>span{text-decoration:line-through;text-decoration-color:rgba(47,95,61,.5)}
 tr.done td.tk .in{text-decoration:none;color:#1f8a43}
@@ -126,6 +127,7 @@ tr.done td.tk .in{text-decoration:none;color:#1f8a43}
   <button id="fsm" title="縮細字體">A−</button>
   <button id="fsp" title="放大字體">A+</button>
   <button id="st" title="切換顯示：全部 → 只睇未執 → 只睇已執">全部</button>
+  <button id="undo" title="還原" disabled>↶</button><button id="redo" title="重做" disabled>↷</button>
   <button id="bset" title="設定">⚙</button>
   <button id="sv" title="備份設定（可選）">💾</button>
   <button id="fs" title="全螢幕橫向">⛶</button>
@@ -190,7 +192,7 @@ var SB = styles.map(function(s){ return { l:bp(s.bl), t:bp(s.bt), r:bp(s.br), b:
 
 function defaultState(){
   var short = window.matchMedia && window.matchMedia('(max-height:520px)').matches;
-  var s = { fs:13, order:[], hidden:{}, widths:{}, pin:0, status:'all', freeze:true, showSearch:true,
+  var s = { fs:13, order:[], hidden:{}, widths:{}, pin:0, status:'all', freeze:true, showSearch:true, mute:false,
             hh: short ? 30 : Math.min(D.meta.hdrH||40, 46), srh: short ? 22 : 26 };
   var front = DEF_PIN.filter(function(id){ return id in idIdx; });
   s.order = front.concat(cols.map(function(c){return c.id;}).filter(function(id){ return front.indexOf(id)<0; }));
@@ -214,18 +216,19 @@ function applySettings(o){
   if (o.status==='todo'||o.status==='done'||o.status==='all') s.status = o.status;
   if (typeof o.freeze === 'boolean') s.freeze = o.freeze;
   if (typeof o.showSearch === 'boolean') s.showSearch = o.showSearch;
+  if (typeof o.mute === 'boolean') s.mute = o.mute;
   s.hh = clamp(o.hh, 12, 140, s.hh);
   s.srh = clamp(o.srh, 14, 80, s.srh);
   return s;
 }
 function collect(){
   return { v:2, savedAt:new Date().toISOString(), exportId:D.meta.exportId, fs:S.fs, order:S.order.slice(), pin:S.pin,
-           hidden:Object.keys(S.hidden), widths:S.widths, status:S.status, freeze:S.freeze, showSearch:S.showSearch,
+           hidden:Object.keys(S.hidden), widths:S.widths, status:S.status, freeze:S.freeze, showSearch:S.showSearch, mute:S.mute,
            hh:S.hh, srh:S.srh, picked:Object.keys(picked) };
 }
 function persist(){ lsSet(STKEY, JSON.stringify(collect())); }
-function persistPicked(){ lsSet(PKKEY, JSON.stringify(Object.keys(picked))); }
-function setDirty(){ persist(); if (!lsOK) { dirty = true; $('sv').classList.add('dirty'); } }
+function persistPicked(){ lsSet(PKKEY, JSON.stringify(Object.keys(picked))); histPush(); }
+function setDirty(){ persist(); if (!lsOK) { dirty = true; $('sv').classList.add('dirty'); } histPush(); }
 
 /* ---------- init state：本機自動儲存嘅設定優先（較新者勝），冇就用設定檔預設 ---------- */
 (function(){
@@ -396,7 +399,7 @@ function rowHtml(i, prevI, isLast){
   var r = rows[i], h = Math.max(14, Math.min(r.h, 120)).toFixed(1);
   var prev = prevI >= 0 ? rows[prevI] : null;
   var done = picked[rowKeys[i]];
-  var cl = (r._hi ? 'hi' : '') + (done ? ' done' : '') + (scannedRow(i) ? ' rd' : '');
+  var cl = (r._hi ? 'hi' : '') + (done ? ' done' : '') + (readyRow(i) ? ' rd' : '');
   var tkb = (prev ? '' : 'border-top:0;') + (isLast ? 'border-bottom:1px solid #dcdcdc;' : '');
   var s = '<tr data-i="'+i+'" style="--h:'+h+'"'+(cl?' class="'+cl+'"':'')+'><td class="pin pk0 tk'+(pinClass.__tickLast?' plast':'')+'"'+(tkb?' style="'+tkb+'"':'')+'><div class="in">'+(done?'☑':'☐')+'</div></td>';
   for (var k=0;k<vis.length;k++) s += cellHtml(r,k,prev,isLast);
@@ -414,7 +417,7 @@ function updateMore(){
 }
 function updateCount(){
   var pk = 0; matched.forEach(function(i){ if (picked[rowKeys[i]]) pk++; });
-  $('cnt').textContent = '顯示 '+matched.length+' / '+rows.length+' 行 · 已執 '+pk+(hasMail ? ' · 已掃 '+rdCount() : '');
+  $('cnt').textContent = '顯示 '+matched.length+' / '+rows.length+' 行 · 已執 '+pk+(rdCount() ? ' · 已準備 '+rdCount() : '');
   updateSums();
 }
 /* 搜尋列上面嘅合計：加總「目前顯示嘅行」，字體會自動縮細到啱晒個格 */
@@ -771,6 +774,7 @@ function openSettings(){
   var h = '<div class="sethead"><button class="bt" id="sdone" style="background:#0ea5e9;color:#fff">完成</button><button class="bt" id="sreset">還原預設</button><button class="bt" id="simp">匯入設定</button><button class="bt" id="sclr">清除已執</button><button class="bt" id="sclrs">清除掃描記錄</button></div>';
   if (WEB) h += WEB.settingsHtml();
   h += '<div class="optrow"><button class="tg'+(S.freeze?' on':'')+'" id="optfz">固定標題行</button><button class="tg'+(S.showSearch?' on':'')+'" id="optsr">顯示搜尋列</button></div>';
+  h += '<div class="optrow"><button class="tg'+(S.mute?' on':'')+'" id="optmute">🔇 靜音掃描提示聲（保留震動）</button></div>';
   h += '<div class="note">'+(lsOK ? '✓ 設定同「已執」會自動儲存喺呢部手機嘅瀏覽器，下次開新版 HTML 會自動套用，唔使上載。' : '✗ 呢個瀏覽模式唔可以自動儲存，請用 💾 備份。')+'<br>調高：撳住左上角格仔底部嘅短條上下拉。連續剔選：長撳剔選格，再上下掃。</div>';
   h += '<div class="note">綠色底 = 固定欄（左邊凍結）。亦可以喺主畫面長按欄標題拖去最左邊固定。</div>';
   S.order.forEach(function(id,idx){
@@ -786,6 +790,7 @@ function openSettings(){
   $('simp').onclick = function(){ $('imp').click(); };
   $('sclr').onclick = function(){ if (confirm('清除所有「已執」剔選？')) { picked = {}; persistPicked(); persist(); closeOv('set'); applyFilter(true); } };
   $('sclrs').onclick = function(){ if (confirm('清除所有掃描記錄同手動「已準備」？')) { scans = {}; mready = {}; prompted = {}; sv(K_SC, scans); sv(K_MR, mready); sv(K_PR, prompted); scanFlt = null; closeOv('set'); chipsRender(); applyFilter(true); } };
+  $('optmute').onclick = function(){ S.mute = !S.mute; this.classList.toggle('on', S.mute); setDirty(); };
   $('optfz').onclick = function(){ S.freeze = !S.freeze; this.classList.toggle('on', S.freeze); applyVars(); setDirty(); };
   $('optsr').onclick = function(){ S.showSearch = !S.showSearch; this.classList.toggle('on', S.showSearch); if (!S.showSearch) { words = {}; buildHead(); applyFilter(false); } applyVars(); setDirty(); };
 }
@@ -865,7 +870,7 @@ window.addEventListener('beforeunload', function(e){ if (dirty && !lsOK) { e.pre
 /* ---------- 掃描運單號：掃盒 → 即時篩選行 + 填淺藍色 + 記住「已準備」；整張單齊晒就問 Dispatch ---------- */
 var K_SC = 'pl:scans', K_MR = 'pl:mready', K_PR = 'pl:prompt';
 function ld(k){ try { var o = JSON.parse(lsGet(k) || '{}'); return (o && typeof o === 'object' && !Array.isArray(o)) ? o : {}; } catch(e){ return {}; } }
-function sv(k, o){ lsSet(k, JSON.stringify(o)); }
+function sv(k, o){ lsSet(k, JSON.stringify(o)); histPush(); }
 var scans = ld(K_SC), mready = ld(K_MR), prompted = ld(K_PR);
 var ordCol = idIdx['Order No.'], mailMap = {}, byOrder = {};
 var cStock = idIdx['from stock'], cBatch = idIdx['Batch'], cShip = idIdx['Batch (ship)'];
@@ -887,12 +892,13 @@ function scannedRow(i){
   return false;
 }
 function readyRow(i){ return rows[i]._auto || scannedRow(i); }
-function rdCount(){ var n = 0; for (var k = 0; k < matched.length; k++) if (scannedRow(matched[k])) n++; return n; }
+function rdCount(){ var n = 0; for (var k = 0; k < matched.length; k++) if (readyRow(matched[k])) n++; return n; }
 
 var scanOn = false, stream = null, det = null, scanT = 0, busyScan = false, lastCode = '', lastAt = 0;
 function beep(ok){
   try {
     var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    if (S.mute) return;
     var c = beep.c || (beep.c = new AC()), o = c.createOscillator(), g = c.createGain();
     o.connect(g); g.connect(c.destination); o.frequency.value = ok ? 1200 : 300; g.gain.value = .15;
     o.start(); o.stop(c.currentTime + (ok ? .12 : .35));
@@ -946,8 +952,8 @@ function onCode(raw){
   var now = Date.now(); if (code === lastCode && now - lastAt < 2500) return;
   lastCode = code; lastAt = now;
   var hit = mailMap[code];
-  if (!hit) { beep(false); vib([60, 40, 60]); sres('<span class="bad">✗ 搵唔到運單號 ' + esc(code) + '</span>'); return; }
-  scans[code] = now; sv(K_SC, scans); beep(true); vib(40);
+  if (!hit) { beep(false); vib([15, 110, 15]); sres('<span class="bad">✗ 搵唔到運單號 ' + esc(code) + '</span>'); return; }
+  scans[code] = now; sv(K_SC, scans); beep(true); vib(60);
   var set = {}; hit.forEach(function(i){ set[i] = 1; });
   scanFlt = { code: code, set: set };
   var ords = []; hit.forEach(function(i){ var o = rows[i]._o; if (o && ords.indexOf(o) < 0) ords.push(o); });
@@ -963,7 +969,7 @@ function askDispatch(o, all){
   prompted[o] = 1; sv(K_PR, prompted);
   $('popbody').innerHTML = '<h3>整張單齊晒</h3><div class="full">' + esc(o) + '\n全部 ' + all.length + ' 件已準備好</div>' +
     '<div class="btns"><button class="pri" id="dy">Dispatch now（只睇呢張單）</button><button id="dn">稍後</button></div>';
-  openOv('pop'); beep(true); vib([40, 60, 40]);
+  openOv('pop'); beep(true); vib(250);
   $('dy').onclick = function(){
     closeOv('pop'); scanFlt = null; closeScan();
     filters['Order No.'] = String(rows[all[0]].c[ordCol][0]); chipsRender(); applyFilter(false);
@@ -993,11 +999,41 @@ $('spic').addEventListener('change', function(){
   }).catch(function(e){ sres('<span class="bad">讀相失敗：' + esc((e && e.name) || '') + '</span>'); });
 });
 
+/* ---------- 還原／重做：版面（欄闊、欄序、固定／隱藏欄、字體、標題高度）、已執剔選、掃描記錄／已準備 都包括；搜尋字同「全部／未執」唔包括 ---------- */
+var hist = [], hpos = -1, hReady = false, restoring = false, hLast = 0, HMAX = 60;
+function snapNow(){
+  var c = collect(); delete c.savedAt; delete c.picked; delete c.status; delete c.exportId;
+  return JSON.stringify({ s:c, p:Object.keys(picked).sort(), sc:scans, mr:mready, pr:prompted });
+}
+function histBtns(){ $('undo').disabled = hpos <= 0; $('redo').disabled = hpos >= hist.length - 1; }
+function histPush(){
+  if (!hReady || restoring) return;
+  var s = snapNow(); if (hist[hpos] === s) return;
+  var now = Date.now();
+  if (hpos >= 0 && hpos === hist.length - 1 && now - hLast < 150) { hist[hpos] = s; }   // 同一個動作（例如掃描＋齊單記錄）合併做一步
+  else { hist.length = hpos + 1; hist.push(s); if (hist.length > HMAX) hist.shift(); hpos = hist.length - 1; }
+  hLast = now; histBtns();
+}
+function histGo(i){
+  if (i < 0 || i >= hist.length) return;
+  var o = JSON.parse(hist[i]), st = S.status;
+  restoring = true;
+  S = applySettings(o.s); S.status = st;
+  picked = {}; o.p.forEach(function(k){ picked[k] = 1; });
+  scans = o.sc; mready = o.mr; prompted = o.pr;
+  persist(); lsSet(PKKEY, JSON.stringify(o.p)); lsSet(K_SC, JSON.stringify(scans)); lsSet(K_MR, JSON.stringify(mready)); lsSet(K_PR, JSON.stringify(prompted));
+  restoring = false; hpos = i;
+  fullRender(); histBtns();
+}
+$('undo').onclick = function(){ if (hpos > 0) { histGo(hpos - 1); toast('已還原'); } };
+$('redo').onclick = function(){ if (hpos < hist.length - 1) { histGo(hpos + 1); toast('已重做'); } };
+
 /* ---------- boot ---------- */
 fullRender();
 persist();
+hReady = true; hist = [snapNow()]; hpos = 0; histBtns();
 if (!lsOK) { dirty = true; $('sv').classList.add('dirty'); setTimeout(function(){ toast('呢個瀏覽模式唔可以自動記住設定同「已執」，請用 💾 備份', 3800); }, 800); }
-window.__PL = { scan:onCode, scans:function(){return scans;}, S:function(){return S;}, rows:rows, matched:function(){return matched;}, picked:function(){return picked;} };
+window.__PL = { histLen:function(){return hist.length;}, histPos:function(){return hpos;}, scan:onCode, scans:function(){return scans;}, S:function(){return S;}, rows:rows, matched:function(){return matched;}, picked:function(){return picked;} };
 if (WEB) WEB.mount({ toast: toast });
 }
 </script>
