@@ -60,7 +60,7 @@ td.ra .in>span{flex:none;min-width:0;overflow:visible;text-overflow:clip;text-al
 #srow input:focus{background:#fff;box-shadow:inset 0 0 0 2px #0ea5e9}
 .tk{text-align:center;cursor:pointer;touch-action:pan-x pan-y}
 .tk .in{align-items:center;justify-content:center;font-size:1.5em;line-height:1}
-tr.rd:not(.done) td:not(.kf):not(.tk){background:#bfdbfe!important}
+tr.rd:not(.done) td:not(.kf):not(.tk):not(.hf){background:#bfdbfe!important}
 tr.done td:not(.kf){background:#d6f2dc!important;color:#2f5f3d}
 tr.done td:not(.kf) .in>span{text-decoration:line-through;text-decoration-color:rgba(47,95,61,.5)}
 tr.done td.tk .in{text-decoration:none;color:#1f8a43}
@@ -275,6 +275,12 @@ var styleEl = document.createElement('style'); document.head.appendChild(styleEl
   styleEl.textContent = css;
 })();
 var pinEl = document.createElement('style'); document.head.appendChild(pinEl);
+/* 有「實色」填色嘅格仔（唔計白色同好淺嘅表格間條色）：已準備嘅行都保留佢哋原本嘅色，淨係冇填色嘅格仔變藍 */
+var HASFILL = styles.map(function(s){
+  if (!s.bg) return false;
+  var m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(s.bg); if (!m) return true;
+  return Math.min(parseInt(m[1],16), parseInt(m[2],16), parseInt(m[3],16)) < 0xE6;
+});
 
 /* ---------- borders：以「而家真正相鄰嘅欄」計，所以改欄序／隱藏欄後邊框都唔會跌 ---------- */
 function bp(str){ if (!str) return null; var a=str.split(':'); return { px: BORDER_PX[a[0]]||1, col:a[1] }; }
@@ -393,7 +399,7 @@ function cellHtml(r,k,prev,isLast){
   if (x && x.i) { inner = '<img loading="lazy" decoding="async" src="'+esc(imgSrc(x.i))+'" alt="">'; extra=' ic'; sp=' class="im"'; }
   else if (x && x.u) { inner = '🔗'; extra=' ic'; sp=' style="text-align:center"'; }
   else { inner = esc(c[0]); if (st.ha===1 && NUMRE.test(String(c[0]).trim())) sp=' style="text-align:right"'; }
-  return '<td data-j="'+j+'" class="s'+c[1]+' '+cls+extra+(KEEPFILL.indexOf(id)>=0?' kf':'')+(RIGHTALIGN.indexOf(id)>=0?' ra':'')+'" style="'+bs+'"><div class="in'+(st.wr?' w':'')+'"><span'+sp+'>'+inner+'</span></div></td>';
+  return '<td data-j="'+j+'" class="s'+c[1]+' '+cls+extra+(KEEPFILL.indexOf(id)>=0?' kf':'')+(RIGHTALIGN.indexOf(id)>=0?' ra':'')+(HASFILL[c[1]]?' hf':'')+'" style="'+bs+'"><div class="in'+(st.wr?' w':'')+'"><span'+sp+'>'+inner+'</span></div></td>';
 }
 function rowHtml(i, prevI, isLast){
   var r = rows[i], h = Math.max(14, Math.min(r.h, 120)).toFixed(1);
