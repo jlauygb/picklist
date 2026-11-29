@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="zh-HK">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="only light">
+<title>相機掃描測試</title>
+<style>
+:root{color-scheme:only light}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.45 -apple-system,"Segoe UI",Roboto,"Noto Sans TC","Microsoft JhengHei",sans-serif;background:#f3f4f6;color:#111}
+header{background:#1f2937;color:#fff;padding:12px 14px;font-size:17px;font-weight:700}
+main{padding:12px;max-width:640px;margin:0 auto}
+section{background:#fff;border-radius:12px;padding:12px;margin-bottom:12px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+h2{font-size:15px;margin:0 0 8px}
+.row{display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px solid #eee;font-size:14px}
+.row:last-child{border-bottom:0}
+.ok{color:#15803d;font-weight:700}.bad{color:#b91c1c;font-weight:700}.na{color:#6b7280}
+button,label.btn{display:block;width:100%;font:inherit;font-size:16px;padding:12px;border:0;border-radius:10px;background:#0ea5e9;color:#fff;text-align:center;margin:6px 0;cursor:pointer}
+button.sec{background:#e5e7eb;color:#111}
+button:disabled{opacity:.4}
+#vidwrap{position:relative;display:none;margin-top:8px}
+video{width:100%;border-radius:10px;background:#000}
+#aim{position:absolute;left:10%;right:10%;top:35%;bottom:35%;border:2px solid rgba(14,165,233,.9);border-radius:8px;pointer-events:none}
+#log{font-family:ui-monospace,Consolas,monospace;font-size:13px;white-space:pre-wrap;word-break:break-all;background:#111827;color:#d1fae5;border-radius:8px;padding:8px;min-height:60px;max-height:260px;overflow:auto}
+.hit{background:#ecfdf5;border:1px solid #86efac;border-radius:8px;padding:8px;margin:6px 0;font-size:14px;word-break:break-all}
+.note{font-size:13px;color:#4b5563}
+input[type=file]{display:none}
+</style>
+</head>
+<body>
+<header>📷 相機掃描測試（運單條碼／QR）</header>
+<main>
+  <section>
+    <h2>1. 環境檢查</h2>
+    <div id="env"></div>
+    <p class="note">請用同開 PickList.html 一樣嘅方法開呢個檔（Drive → 用 Chrome 開），結果先準。</p>
+  </section>
+
+  <section>
+    <h2>2. 即時掃描（開相機）</h2>
+    <button id="bLive">開相機即時掃描</button>
+    <button id="bStop" class="sec" style="display:none">停止相機</button>
+    <div id="vidwrap"><video id="vid" playsinline muted></video><div id="aim"></div></div>
+    <p class="note">對準盒上面嘅條碼或 QR code，距離約 10–20cm。</p>
+  </section>
+
+  <section>
+    <h2>3. 影相再讀（後備方法）</h2>
+    <label class="btn" for="pic">影一張相 / 揀相</label>
+    <input type="file" id="pic" accept="image/*" capture="environment">
+    <p class="note">如果第 2 步開唔到相機，用呢個方法試。</p>
+  </section>
+
+  <section>
+    <h2>4. 掃描結果</h2>
+    <div id="hits"><p class="note">未有結果</p></div>
+  </section>
+
+  <section>
+    <h2>5. 測試摘要</h2>
+    <div id="log"></div>
+    <button id="bCopy" class="sec">複製摘要（貼返畀 Claude）</button>
+  </section>
+</main>
+
+<script>
+(function(){
+"use strict";
+var $ = function(id){ return document.getElementById(id); };
+var logLines = [], results = { live:'未測', photo:'未測', codes:[] };
+function log(s){ logLines.push(new Date().toLocaleTimeString('en-GB') + '  ' + s); $('log').textContent = summary(); }
+function row(label, val, cls){ return '<div class="row"><span>'+label+'</span><span class="'+cls+'">'+val+'</span></div>'; }
+
+/* ---------- 1. 環境 ---------- */
+var hasBD = 'BarcodeDetector' in window;
+var hasMD = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+var env = {
+  protocol: location.protocol,
+  secure: window.isSecureContext,
+  getUserMedia: hasMD,
+  BarcodeDetector: hasBD,
+  formats: '檢查中…',
+  ua: navigator.userAgent
+};
+function renderEnv(){
+  $('env').innerHTML =
+    row('網址類型', env.protocol, 'na') +
+    row('安全環境 (isSecureContext)', env.secure ? '是' : '否', env.secure ? 'ok' : 'bad') +
+    row('可以開相機 API', env.getUserMedia ? '有' : '冇', env.getUserMedia ? 'ok' : 'bad') +
+    row('內置條碼解碼 (BarcodeDetector)', env.BarcodeDetector ? '有' : '冇', env.BarcodeDetector ? 'ok' : 'bad') +
+    row('支援格式', env.formats, 'na');
+}
+renderEnv();
+var detector = null;
+if (hasBD) {
+  BarcodeDetector.getSupportedFormats().then(function(f){
+    env.formats = f.length ? f.join(', ') : '（冇）';
+    renderEnv();
+    if (f.length) detector = new BarcodeDetector({ formats: f });
+    log('支援格式：' + env.formats);
+  }).catch(function(e){ env.formats = '讀取失敗：' + e.name; renderEnv(); log('getSupportedFormats 失敗：' + e.name + ' ' + e.message); });
+} else { env.formats = '—'; renderEnv(); }
+log('開始：' + env.protocol + '，安全環境=' + env.secure + '，相機API=' + env.getUserMedia + '，BarcodeDetector=' + env.BarcodeDetector);
+
+/* ---------- 結果 ---------- */
+var seen = {};
+function addHit(fmt, val, how){
+  var k = fmt + '|' + val; if (seen[k]) return; seen[k] = 1;
+  results.codes.push(how + ' ' + fmt + ': ' + val);
+  if (navigator.vibrate) { try { navigator.vibrate(60); } catch(e){} }
+  var box = $('hits'); if (box.querySelector('.note')) box.innerHTML = '';
+  var d = document.createElement('div'); d.className = 'hit';
+  d.innerHTML = '<b>' + fmt + '</b>（' + how + '）<br>' + val.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+  box.insertBefore(d, box.firstChild);
+  log('讀到 [' + how + '] ' + fmt + '：' + val);
+}
+
+/* ---------- 2. 即時掃描 ---------- */
+var stream = null, timer = 0, busy = false;
+$('bLive').onclick = function(){
+  if (!hasMD) { results.live = '失敗：冇相機 API'; log('即時掃描：瀏覽器冇提供 getUserMedia（多數因為唔係安全環境）'); return; }
+  navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false })
+  .then(function(s){
+    stream = s; var v = $('vid'); v.srcObject = s; v.play();
+    $('vidwrap').style.display = 'block'; $('bStop').style.display = 'block'; $('bLive').disabled = true;
+    results.live = '相機開到';
+    log('即時掃描：相機開到 ✓');
+    if (!detector) { log('即時掃描：但冇 BarcodeDetector，相機開到都讀唔到條碼（要用後備解碼庫）'); return; }
+    timer = setInterval(function(){
+      if (busy || v.readyState < 2) return; busy = true;
+      detector.detect(v).then(function(list){
+        list.forEach(function(b){ addHit(b.format, b.rawValue, '即時'); });
+        if (list.length) results.live = '相機開到 + 讀到條碼 ✓';
+      }).catch(function(e){ log('detect 錯誤：' + e.name); }).then(function(){ busy = false; });
+    }, 250);
+  })
+  .catch(function(e){
+    results.live = '失敗：' + e.name;
+    log('即時掃描：開唔到相機 ✗  ' + e.name + ' — ' + e.message);
+  });
+};
+$('bStop').onclick = function(){
+  clearInterval(timer); if (stream) stream.getTracks().forEach(function(t){ t.stop(); });
+  stream = null; $('vidwrap').style.display = 'none'; $('bStop').style.display = 'none'; $('bLive').disabled = false;
+  log('即時掃描：已停止');
+};
+
+/* ---------- 3. 影相再讀 ---------- */
+$('pic').addEventListener('change', function(){
+  var f = this.files && this.files[0]; if (!f) return;
+  log('影相：收到圖片 ' + Math.round(f.size/1024) + 'KB');
+  if (!detector) { results.photo = '收到相，但冇 BarcodeDetector'; log('影相：冇 BarcodeDetector，要用後備解碼庫'); this.value=''; return; }
+  createImageBitmap(f).then(function(bmp){
+    return detector.detect(bmp);
+  }).then(function(list){
+    if (!list.length) { results.photo = '讀唔到條碼（試影近啲／清楚啲）'; log('影相：圖入面搵唔到條碼'); return; }
+    results.photo = '讀到條碼 ✓';
+    list.forEach(function(b){ addHit(b.format, b.rawValue, '影相'); });
+  }).catch(function(e){ results.photo = '失敗：' + e.name; log('影相：錯誤 ' + e.name + ' — ' + e.message); });
+  this.value = '';
+});
+
+/* ---------- 5. 摘要 ---------- */
+function summary(){
+  return [
+    '【相機掃描測試摘要】',
+    '網址類型: ' + env.protocol + '  安全環境: ' + env.secure,
+    '相機API: ' + env.getUserMedia + '  BarcodeDetector: ' + env.BarcodeDetector,
+    '支援格式: ' + env.formats,
+    '即時掃描: ' + results.live,
+    '影相再讀: ' + results.photo,
+    '讀到: ' + (results.codes.length ? '\n  ' + results.codes.join('\n  ') : '（冇）'),
+    '瀏覽器: ' + env.ua,
+    '',
+    '— 記錄 —'
+  ].concat(logLines).join('\n');
+}
+$('bCopy').onclick = function(){
+  var t = summary(), ta = document.createElement('textarea');
+  ta.value = t; ta.style.cssText = 'position:fixed;left:-999px;top:0'; document.body.appendChild(ta); ta.select();
+  var ok = false; try { ok = document.execCommand('copy'); } catch(e){}
+  document.body.removeChild(ta);
+  if (!ok && navigator.clipboard) navigator.clipboard.writeText(t).then(function(){ alert('已複製摘要'); }, function(){ alert('複製唔到，請截圖'); });
+  else alert(ok ? '已複製摘要' : '複製唔到，請截圖');
+};
+})();
+</script>
+</body>
+</html>
