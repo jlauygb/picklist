@@ -107,11 +107,8 @@ tr.done td.tk .in{text-decoration:none;color:#1f8a43}
 #scanp.on{display:block}
 #vidbox{position:relative;height:34vh;background:#000;overflow:hidden}
 #svid{width:100%;height:100%;object-fit:cover}
-#sclose,#storch,#slens{position:absolute;top:6px;width:38px;height:38px;border:0;border-radius:19px;background:rgba(0,0,0,.55);color:#fff;font-size:18px}
-#sclose{right:8px}#storch{left:8px;display:none}#slens{left:52px;display:none}
-#sfbar{display:none;align-items:center;gap:8px;padding:4px 10px 0;font-size:12px;opacity:.9}
-#sfbar input{flex:1;min-width:0}
-#sfbar button{height:28px;padding:0 10px;border:0;border-radius:14px;background:#374151;color:#fff;font-size:12px}
+#sclose,#slens{position:absolute;top:6px;width:38px;height:38px;border:0;border-radius:19px;background:rgba(0,0,0,.55);color:#fff;font-size:18px}
+#sclose{right:8px}#slens{left:8px;display:none}
 #szoom{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);display:none;align-items:center;gap:6px;background:rgba(0,0,0,.55);border-radius:20px;padding:2px 6px;color:#fff;font-size:14px}
 #szoom button{width:34px;height:34px;border:0;border-radius:17px;background:rgba(255,255,255,.18);color:#fff;font-size:20px;line-height:1}
 #szv{min-width:34px;text-align:center}
@@ -145,8 +142,7 @@ tr.done td.tk .in{text-decoration:none;color:#1f8a43}
   <div id="chips"></div>
 </div>
 <div id="scanp">
-  <div id="vidbox"><video id="svid" playsinline muted></video><div id="sring"></div><button id="storch" title="電筒">🔦</button><button id="slens" title="轉鏡頭（對唔到焦就試下）">🔄</button><button id="sclose" title="關閉">✕</button><div id="szoom"><button id="szm" title="縮小">−</button><span id="szv">1×</span><button id="szp" title="放大">+</button></div></div>
-  <div id="sfbar"><span>手動對焦 近</span><input type="range" id="sfocus"><span>遠</span><button id="saf" title="返回自動對焦">AF</button></div>
+  <div id="vidbox"><video id="svid" playsinline muted></video><div id="sring"></div><button id="slens" title="轉鏡頭（對唔到焦就試下）">🔄</button><button id="sclose" title="關閉">✕</button><div id="szoom"><button id="szm" title="縮小">−</button><span id="szv">1×</span><button id="szp" title="放大">+</button></div></div>
   <div id="scap"></div>
   <div id="sres"></div>
   <div id="sman"><input type="text" id="sq" inputmode="numeric" pattern="[0-9]*" enterkeyhint="search" autocapitalize="characters" placeholder="輸入運單號後 4–8 位數字" autocomplete="off"><button id="sabc" title="切換英文／數字鍵盤">ABC</button><button id="sgo">搵</button><label title="用手機本身嘅相機 app 影（對焦最準）">📷 影相掃描<input type="file" id="spic" accept="image/*" capture="environment" hidden></label></div>
@@ -931,7 +927,7 @@ function getDet(){
   if (det || !('BarcodeDetector' in window)) return Promise.resolve();
   return BarcodeDetector.getSupportedFormats().then(function(f){ det = new BarcodeDetector({ formats: f }); }).catch(function(){ det = new BarcodeDetector(); });
 }
-var track = null, caps = {}, zoomV = 1, focusT = 0, camList = [], camId = '';
+var track = null, caps = {}, zoomV = 1, focusT = 0, camList = [], camId = '', autoSw = false;
 var cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true }), tickN = 0;
 function setZoom(z){
   if (!track || !caps.zoom) return;
@@ -947,21 +943,7 @@ function camInit(s){
   try { st = track.getSettings ? track.getSettings() : {}; } catch(e){ st = {}; }
   var fm = caps.focusMode || [];
   if (fm.indexOf('continuous') >= 0) track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(function(){});   // 連續自動對焦
-  if (caps.torch) {
-    var b = $('storch'), on = false; b.style.display = 'block'; b.style.background = 'rgba(0,0,0,.55)';
-    b.onclick = function(){ on = !on; track.applyConstraints({ advanced: [{ torch: on }] }).catch(function(){}); b.style.background = on ? '#f59e0b' : 'rgba(0,0,0,.55)'; };
-  }
   if (caps.zoom && caps.zoom.max > caps.zoom.min) { $('szoom').style.display = 'flex'; zoomV = Math.max(caps.zoom.min, 1); setZoom(zoomV); }
-  // 手動對焦滑桿（手機有開放 focusDistance 先會出現）
-  var fb = $('sfbar'); fb.style.display = 'none';
-  if (caps.focusDistance && fm.indexOf('manual') >= 0) {
-    var fd = caps.focusDistance, sl = $('sfocus');
-    sl.min = fd.min; sl.max = fd.max; sl.step = fd.step || ((fd.max - fd.min) / 50 || 0.01);
-    sl.value = (st.focusDistance != null) ? st.focusDistance : fd.min;
-    fb.style.display = 'flex';
-    sl.oninput = function(){ track.applyConstraints({ advanced: [{ focusMode: 'manual', focusDistance: +sl.value }] }).catch(function(){}); };
-    $('saf').onclick = function(){ track.applyConstraints({ advanced: [{ focusMode: fm.indexOf('continuous') >= 0 ? 'continuous' : 'single-shot' }] }).catch(function(){}); };
-  }
   camId = st.deviceId || '';
   loadCams();
   var lab = (track.label || '').replace(/\s+/g, ' ').slice(0, 28);
@@ -976,6 +958,12 @@ function loadCams(){
   navigator.mediaDevices.enumerateDevices().then(function(ds){
     camList = ds.filter(function(d){ return d.kind === 'videoinput' && !/front|user|前/i.test(d.label || ''); });
     $('slens').style.display = camList.length > 1 ? 'block' : 'none';
+    // 未揀過鏡頭：自動用主鏡頭（camera 0）。預設鏡頭有啲手機會係近距離對唔到焦嗰個（例如 camera 2）
+    if (!lsGet('pl:cam') && !autoSw) {
+      autoSw = true;
+      var pref = camList.filter(function(d){ return /camera2?\s*0\b/i.test(d.label || ''); })[0];
+      if (pref) { lsSet('pl:cam', pref.deviceId); if (pref.deviceId !== camId) { stopCam(); startCam(pref.deviceId); } }
+    }
   }).catch(function(){});
 }
 $('slens').onclick = function(){
@@ -1035,7 +1023,7 @@ function stopCam(){
   clearInterval(scanT); scanT = 0; clearTimeout(focusT);
   if (stream) { stream.getTracks().forEach(function(t){ t.stop(); }); stream = null; }
   track = null; caps = {};
-  ['szoom', 'storch', 'slens', 'sfbar'].forEach(function(id){ $(id).style.display = 'none'; });
+  ['szoom', 'slens'].forEach(function(id){ $(id).style.display = 'none'; });
   $('scap').textContent = '';
   var v = $('svid'); try { v.srcObject = null; } catch(e){}
 }
