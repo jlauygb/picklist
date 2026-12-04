@@ -107,9 +107,11 @@ tr.done td.tk .in{text-decoration:none;color:#1f8a43}
 #scanp.on{display:block}
 #vidbox{position:relative;height:34vh;background:#000;overflow:hidden}
 #svid{width:100%;height:100%;object-fit:cover}
-#saim{position:absolute;left:12%;right:12%;top:30%;bottom:30%;border:2px solid rgba(56,189,248,.9);border-radius:8px;pointer-events:none}
-#sclose,#storch,#sshot{position:absolute;top:6px;width:38px;height:38px;border:0;border-radius:19px;background:rgba(0,0,0,.55);color:#fff;font-size:18px}
-#sclose{right:8px}#storch{left:8px;display:none}#sshot{left:52px;display:none}
+#sclose,#storch,#slens{position:absolute;top:6px;width:38px;height:38px;border:0;border-radius:19px;background:rgba(0,0,0,.55);color:#fff;font-size:18px}
+#sclose{right:8px}#storch{left:8px;display:none}#slens{left:52px;display:none}
+#sfbar{display:none;align-items:center;gap:8px;padding:4px 10px 0;font-size:12px;opacity:.9}
+#sfbar input{flex:1;min-width:0}
+#sfbar button{height:28px;padding:0 10px;border:0;border-radius:14px;background:#374151;color:#fff;font-size:12px}
 #szoom{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);display:none;align-items:center;gap:6px;background:rgba(0,0,0,.55);border-radius:20px;padding:2px 6px;color:#fff;font-size:14px}
 #szoom button{width:34px;height:34px;border:0;border-radius:17px;background:rgba(255,255,255,.18);color:#fff;font-size:20px;line-height:1}
 #szv{min-width:34px;text-align:center}
@@ -143,10 +145,11 @@ tr.done td.tk .in{text-decoration:none;color:#1f8a43}
   <div id="chips"></div>
 </div>
 <div id="scanp">
-  <div id="vidbox"><video id="svid" playsinline muted></video><div id="saim"></div><div id="sring"></div><button id="storch" title="電筒">🔦</button><button id="sshot" title="拍一張相識別（會先對焦）">📸</button><button id="sclose" title="關閉">✕</button><div id="szoom"><button id="szm" title="縮小">−</button><span id="szv">1×</span><button id="szp" title="放大">+</button></div></div>
+  <div id="vidbox"><video id="svid" playsinline muted></video><div id="sring"></div><button id="storch" title="電筒">🔦</button><button id="slens" title="轉鏡頭（對唔到焦就試下）">🔄</button><button id="sclose" title="關閉">✕</button><div id="szoom"><button id="szm" title="縮小">−</button><span id="szv">1×</span><button id="szp" title="放大">+</button></div></div>
+  <div id="sfbar"><span>手動對焦 近</span><input type="range" id="sfocus"><span>遠</span><button id="saf" title="返回自動對焦">AF</button></div>
   <div id="scap"></div>
   <div id="sres"></div>
-  <div id="sman"><input type="text" id="sq" inputmode="numeric" pattern="[0-9]*" enterkeyhint="search" autocapitalize="characters" placeholder="輸入運單號後 4–8 位數字" autocomplete="off"><button id="sabc" title="切換英文／數字鍵盤">ABC</button><button id="sgo">搵</button><label>📷 影相<input type="file" id="spic" accept="image/*" capture="environment" hidden></label></div>
+  <div id="sman"><input type="text" id="sq" inputmode="numeric" pattern="[0-9]*" enterkeyhint="search" autocapitalize="characters" placeholder="輸入運單號後 4–8 位數字" autocomplete="off"><button id="sabc" title="切換英文／數字鍵盤">ABC</button><button id="sgo">搵</button><label title="用手機本身嘅相機 app 影（對焦最準）">📷 影相掃描<input type="file" id="spic" accept="image/*" capture="environment" hidden></label></div>
 </div>
 <div id="sc">
 <table id="t"><colgroup id="cg"></colgroup><thead id="thd"><tr id="srow"></tr><tr id="hrow"></tr></thead><tbody id="tb"></tbody></table>
@@ -648,14 +651,19 @@ function popCell(info){
   h += '<button class="pri" id="pc">複製</button>';
   if (info.text) h += '<button id="pf">只睇呢個值</button>';
   if (/^https?:\/\//.test(info.text)) h += '<button id="po">開連結</button>';
-  h += '<button id="pr">'+(mready[rowKeys[info.i]] ? '取消「已準備」' : '📦 標記已準備')+'</button>';
+  h += '<button id="pr">'+(readyRow(info.i) ? '取消「已準備」' : '📦 標記已準備')+'</button>';
   h += '<button id="px">關閉</button></div>';
   $('popbody').innerHTML = h; openOv('pop');
   $('pc').onclick = function(){ copyText(info.text); closeOv('pop'); };
   if ($('pf')) $('pf').onclick = function(){ closeOv('pop'); filters[info.id] = info.text; chipsRender(); applyFilter(false); };
   if ($('po')) $('po').onclick = function(){ window.open(info.text,'_blank','noopener'); };
   $('px').onclick = function(){ closeOv('pop'); };
-  $('pr').onclick = function(){ var k = rowKeys[info.i]; if (mready[k]) delete mready[k]; else mready[k] = 1; sv(K_MR, mready); closeOv('pop'); applyFilter(true); };
+  $('pr').onclick = function(){
+    var k = rowKeys[info.i];
+    if (readyRow(info.i)) { delete mready[k]; munr[k] = 1; }      // 取消：就算係掃描／自動已準備，都對呢一行生效
+    else { delete munr[k]; mready[k] = 1; }
+    sv(K_MR, mready); sv(K_MU, munr); closeOv('pop'); applyFilter(true);
+  };
 }
 function popHeader(id){
   var j = idIdx[id], pinned = isPinnedId(id);
@@ -802,7 +810,7 @@ function openSettings(){
   $('sreset').onclick = function(){ if (confirm('還原成預設設定？')) { S = applySettings(DEF); filters={}; words={}; setDirty(); closeOv('set'); fullRender(); } };
   $('simp').onclick = function(){ $('imp').click(); };
   $('sclr').onclick = function(){ if (confirm('清除所有「已執」剔選？')) { picked = {}; persistPicked(); persist(); closeOv('set'); applyFilter(true); } };
-  $('sclrs').onclick = function(){ if (confirm('清除所有掃描記錄同手動「已準備」？')) { scans = {}; mready = {}; prompted = {}; sv(K_SC, scans); sv(K_MR, mready); sv(K_PR, prompted); scanFlt = null; closeOv('set'); chipsRender(); applyFilter(true); } };
+  $('sclrs').onclick = function(){ if (confirm('清除所有掃描記錄同手動「已準備」？')) { scans = {}; mready = {}; prompted = {}; munr = {}; sv(K_SC, scans); sv(K_MR, mready); sv(K_PR, prompted); sv(K_MU, munr); scanFlt = null; closeOv('set'); chipsRender(); applyFilter(true); } };
   $('optmute').onclick = function(){ S.mute = !S.mute; this.classList.toggle('on', S.mute); setDirty(); };
   $('optfz').onclick = function(){ S.freeze = !S.freeze; this.classList.toggle('on', S.freeze); applyVars(); setDirty(); };
   $('optsr').onclick = function(){ S.showSearch = !S.showSearch; this.classList.toggle('on', S.showSearch); if (!S.showSearch) { words = {}; buildHead(); applyFilter(false); } applyVars(); setDirty(); };
@@ -884,7 +892,8 @@ window.addEventListener('beforeunload', function(e){ if (dirty && !lsOK) { e.pre
 var K_SC = 'pl:scans', K_MR = 'pl:mready', K_PR = 'pl:prompt';
 function ld(k){ try { var o = JSON.parse(lsGet(k) || '{}'); return (o && typeof o === 'object' && !Array.isArray(o)) ? o : {}; } catch(e){ return {}; } }
 function sv(k, o){ lsSet(k, JSON.stringify(o)); histPush(); }
-var scans = ld(K_SC), mready = ld(K_MR), prompted = ld(K_PR);
+var K_MU = 'pl:munr';   // 手動取消「已準備」嘅行（優先於掃描／自動已準備）
+var scans = ld(K_SC), mready = ld(K_MR), prompted = ld(K_PR), munr = ld(K_MU);
 var ordCol = idIdx['Order No.'], mailMap = {}, byOrder = {};
 var cStock = idIdx['from stock'], cBatch = idIdx['Batch'], cShip = idIdx['Batch (ship)'];
 // 自動當「已準備」：from stock 有數量；或者 Batch (ship) 同 Batch 唔同（早前已經到咗）
@@ -904,7 +913,7 @@ function scannedRow(i){
   if (r.m) for (var k = 0; k < r.m.length; k++) if (scans[String(r.m[k]).toUpperCase()]) return true;
   return false;
 }
-function readyRow(i){ return rows[i]._auto || scannedRow(i); }
+function readyRow(i){ if (munr[rowKeys[i]]) return false; return rows[i]._auto || scannedRow(i); }
 function rdCount(){ var n = 0; for (var k = 0; k < matched.length; k++) if (readyRow(matched[k])) n++; return n; }
 
 var scanOn = false, stream = null, det = null, scanT = 0, busyScan = false, lastCode = '', lastAt = 0;
@@ -922,7 +931,7 @@ function getDet(){
   if (det || !('BarcodeDetector' in window)) return Promise.resolve();
   return BarcodeDetector.getSupportedFormats().then(function(f){ det = new BarcodeDetector({ formats: f }); }).catch(function(){ det = new BarcodeDetector(); });
 }
-var track = null, caps = {}, zoomV = 1, focusT = 0;
+var track = null, caps = {}, zoomV = 1, focusT = 0, camList = [], camId = '';
 var cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true }), tickN = 0;
 function setZoom(z){
   if (!track || !caps.zoom) return;
@@ -930,6 +939,7 @@ function setZoom(z){
   track.applyConstraints({ advanced: [{ zoom: z }] }).catch(function(){});
   $('szv').textContent = (Math.round(z * 10) / 10) + '×';
 }
+function hasFocusCtl(){ return !!((caps.focusMode && caps.focusMode.length) || caps.pointsOfInterest || caps.focusDistance); }
 function camInit(s){
   track = s.getVideoTracks()[0]; caps = {};
   var st = {};
@@ -942,18 +952,49 @@ function camInit(s){
     b.onclick = function(){ on = !on; track.applyConstraints({ advanced: [{ torch: on }] }).catch(function(){}); b.style.background = on ? '#f59e0b' : 'rgba(0,0,0,.55)'; };
   }
   if (caps.zoom && caps.zoom.max > caps.zoom.min) { $('szoom').style.display = 'flex'; zoomV = Math.max(caps.zoom.min, 1); setZoom(zoomV); }
-  if (window.ImageCapture) $('sshot').style.display = 'block';
-  $('scap').textContent = '鏡頭 ' + (st.width || '?') + '×' + (st.height || '?') + ' · 對焦：' + (fm.indexOf('continuous') >= 0 ? '自動連續' : (fm.length ? fm.join('/') : '手機冇回報')) +
-    ' · 變焦：' + (caps.zoom ? (Math.round(caps.zoom.min * 10) / 10) + '–' + (Math.round(caps.zoom.max * 10) / 10) + '×' : '冇') + ' · 撳畫面重新對焦';
+  // 手動對焦滑桿（手機有開放 focusDistance 先會出現）
+  var fb = $('sfbar'); fb.style.display = 'none';
+  if (caps.focusDistance && fm.indexOf('manual') >= 0) {
+    var fd = caps.focusDistance, sl = $('sfocus');
+    sl.min = fd.min; sl.max = fd.max; sl.step = fd.step || ((fd.max - fd.min) / 50 || 0.01);
+    sl.value = (st.focusDistance != null) ? st.focusDistance : fd.min;
+    fb.style.display = 'flex';
+    sl.oninput = function(){ track.applyConstraints({ advanced: [{ focusMode: 'manual', focusDistance: +sl.value }] }).catch(function(){}); };
+    $('saf').onclick = function(){ track.applyConstraints({ advanced: [{ focusMode: fm.indexOf('continuous') >= 0 ? 'continuous' : 'single-shot' }] }).catch(function(){}); };
+  }
+  camId = st.deviceId || '';
+  loadCams();
+  var lab = (track.label || '').replace(/\s+/g, ' ').slice(0, 28);
+  $('scap').textContent = '鏡頭 ' + (st.width || '?') + '×' + (st.height || '?') + (lab ? '（' + lab + '）' : '') + ' · 對焦：' +
+    (fm.indexOf('continuous') >= 0 ? '自動連續' : (fm.length ? fm.join('/') : '手機冇開放')) +
+    ' · 變焦：' + (caps.zoom ? (Math.round(caps.zoom.min * 10) / 10) + '–' + (Math.round(caps.zoom.max * 10) / 10) + '×' : '冇') +
+    (hasFocusCtl() ? ' · 撳畫面重新對焦' : ' · 對焦由手機自己控制');
 }
+// 有多個後鏡頭就出「🔄」：預設鏡頭近距離對唔到焦時，轉另一個
+function loadCams(){
+  if (!(navigator.mediaDevices && navigator.mediaDevices.enumerateDevices)) return;
+  navigator.mediaDevices.enumerateDevices().then(function(ds){
+    camList = ds.filter(function(d){ return d.kind === 'videoinput' && !/front|user|前/i.test(d.label || ''); });
+    $('slens').style.display = camList.length > 1 ? 'block' : 'none';
+  }).catch(function(){});
+}
+$('slens').onclick = function(){
+  if (camList.length < 2) return;
+  var idx = -1; camList.forEach(function(d, k){ if (d.deviceId === camId) idx = k; });
+  var nxt = camList[(idx + 1) % camList.length];
+  lsSet('pl:cam', nxt.deviceId);
+  stopCam(); startCam(nxt.deviceId);
+  toast('轉用鏡頭：' + ((nxt.label || '').replace(/\s+/g, ' ').slice(0, 30) || '下一個'), 2200);
+};
 $('szp').onclick = function(){ setZoom(zoomV + .5); };
 $('szm').onclick = function(){ setZoom(zoomV - .5); };
-// 撳畫面：重新對焦（有 single-shot 就先單次對焦再返連續；有 pointsOfInterest 就指定位置）
+// 撳畫面：重新對焦（手機有開放先有效）；冇開放就提示
 $('vidbox').addEventListener('click', function(e){
   if (e.target.closest('button') || e.target.closest('#szoom')) return;
   var r = $('vidbox').getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, ring = $('sring');
   ring.style.left = x + 'px'; ring.style.top = y + 'px'; ring.classList.add('on'); setTimeout(function(){ ring.classList.remove('on'); }, 700);
   if (!track) return;
+  if (!hasFocusCtl()) { toast('呢部手機嘅瀏覽器冇開放對焦控制。對唔到焦：退後少少（約 20–30cm），或者撳「📷 影相掃描」用手機相機 app 影', 3600); return; }
   var fm = caps.focusMode || [], adv = {};
   if (caps.pointsOfInterest) adv.pointsOfInterest = [{ x: x / r.width, y: y / r.height }];
   if (fm.indexOf('single-shot') >= 0) adv.focusMode = 'single-shot'; else if (fm.indexOf('continuous') >= 0) adv.focusMode = 'continuous';
@@ -961,12 +1002,12 @@ $('vidbox').addEventListener('click', function(e){
   clearTimeout(focusT);
   if (fm.indexOf('continuous') >= 0 && adv.focusMode === 'single-shot') focusT = setTimeout(function(){ if (track) track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(function(){}); }, 1800);
 });
-// 識別：先整幅；識唔到就裁切中間放大（交替用高對比灰階）再識，細／模糊條碼更易讀
+// 識別：先整幅；識唔到就裁切中間放大（交替用高對比灰階）再識，細／模糊條碼更易讀。整個畫面都會掃，唔限中間
 function detectSrc(src, w, h){
   return det.detect(src).then(function(l){
     if (l.length || !w || !h) return l;
     var sw = Math.round(w * .8), sh = Math.round(h * .5), sx = Math.round((w - sw) / 2), sy = Math.round((h - sh) / 2);
-    var sc = Math.min(2, 1600 / sw);
+    var sc = Math.min(2, 2400 / sw);
     cv.width = Math.round(sw * sc); cv.height = Math.round(sh * sc);
     tickN++;
     try { cx.filter = (tickN % 2) ? 'none' : 'grayscale(1) contrast(1.8)'; } catch(e){}
@@ -974,33 +1015,27 @@ function detectSrc(src, w, h){
     return det.detect(cv);
   });
 }
-$('sshot').onclick = function(){
-  if (!track || !window.ImageCapture || !det) return;
-  sres('拍緊相識別（會先對焦）…');
-  new ImageCapture(track).takePhoto().then(function(blob){ return createImageBitmap(blob); })
-    .then(function(bmp){ return detectSrc(bmp, bmp.width, bmp.height); })
-    .then(function(l){
-      if (!l.length) sres('<span class="bad">相入面讀唔到條碼：請貼近少少、撳畫面對焦、或者開電筒再試</span>');
-      l.forEach(function(b){ lastCode = ''; onCode(b.rawValue); });
-    }).catch(function(e){ sres('<span class="bad">拍照識別失敗：' + esc((e && e.name) || '') + '</span>'); });
-};
-function startCam(){
-  if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) { sres('<span class="bad">呢個瀏覽器開唔到相機，請用下面「影相」或者手動輸入</span>'); return; }
+function startCam(devId, retried){
+  if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) { sres('<span class="bad">呢個瀏覽器開唔到相機，請用下面「影相掃描」或者手動輸入</span>'); return; }
+  devId = devId || lsGet('pl:cam') || '';
   getDet().then(function(){
-    return navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } }, audio: false });
+    var v = { width: { ideal: 2560 }, height: { ideal: 1440 }, frameRate: { ideal: 30 } };
+    if (devId) v.deviceId = { exact: devId }; else v.facingMode = { ideal: 'environment' };
+    return navigator.mediaDevices.getUserMedia({ video: v, audio: false });
   }).then(function(s){
     stream = s; var v = $('svid'); v.srcObject = s; v.play(); camInit(s);
-    sres(det ? '對準盒上面嘅條碼／QR code（距離約 15–25cm；睇唔清就撳畫面對焦或者用 +／−）' : '<span class="bad">呢部手機未支援條碼解碼，請用手動輸入</span>');
+    sres(det ? '整個畫面都會掃描。距離約 20–30cm（太近會矇）；睇唔清可以轉鏡頭 🔄、用 +／−，或者撳「📷 影相掃描」' : '<span class="bad">呢部手機未支援條碼解碼，請用手動輸入</span>');
     scanT = setInterval(tick, 200);
   }).catch(function(e){
-    sres('<span class="bad">開唔到相機（' + esc((e && e.name) || '') + '）。如果係由 Drive／本機檔案開，請改用網上版 https://jlauygb.github.io/picklist/ ；或者用下面「影相」／手動輸入。</span>');
+    if (devId && !retried) { lsSet('pl:cam', ''); startCam('', true); return; }   // 之前揀嘅鏡頭唔見咗：用預設
+    sres('<span class="bad">開唔到相機（' + esc((e && e.name) || '') + '）。如果係由 Drive／本機檔案開，請改用網上版 https://jlauygb.github.io/picklist/ ；或者用下面「影相掃描」／手動輸入。</span>');
   });
 }
 function stopCam(){
   clearInterval(scanT); scanT = 0; clearTimeout(focusT);
   if (stream) { stream.getTracks().forEach(function(t){ t.stop(); }); stream = null; }
   track = null; caps = {};
-  ['szoom', 'sshot', 'storch'].forEach(function(id){ $(id).style.display = 'none'; });
+  ['szoom', 'storch', 'slens', 'sfbar'].forEach(function(id){ $(id).style.display = 'none'; });
   $('scap').textContent = '';
   var v = $('svid'); try { v.srcObject = null; } catch(e){}
 }
@@ -1026,7 +1061,7 @@ function onCode(raw){
     if (ks.length === 1) { code = ks[0]; hit = mailMap[code]; }
   }
   if (!hit) { beep(false); vib([15, 110, 15]); sres('<span class="bad">✗ 搵唔到運單號 ' + esc(scanned) + '</span>'); return; }
-  scans[code] = now; sv(K_SC, scans); beep(true); vib(60);
+  scans[code] = now; hit.forEach(function(i){ delete munr[rowKeys[i]]; }); sv(K_SC, scans); sv(K_MU, munr); beep(true); vib(60);   // 重新掃 = 取消之前嘅「手動取消」
   var set = {}; hit.forEach(function(i){ set[i] = 1; });
   scanFlt = { code: code, set: set };
   var ords = []; hit.forEach(function(i){ var o = rows[i]._o; if (o && ords.indexOf(o) < 0) ords.push(o); });
@@ -1074,7 +1109,7 @@ $('spic').addEventListener('change', function(){
   getDet().then(function(){
     if (!det) { sres('<span class="bad">呢部手機未支援條碼解碼，請用手動輸入</span>'); return; }
     return createImageBitmap(f).then(function(b){ return detectSrc(b, b.width, b.height); }).then(function(l){
-      if (!l.length) sres('<span class="bad">相入面讀唔到條碼，請影近啲／清楚啲</span>');
+      if (!l.length) sres('<span class="bad">相入面讀唔到條碼：請令條碼佔相嘅 1/3 以上、對好焦先影（相機 app 撳一下條碼就對焦）</span>');
       l.forEach(function(b){ lastCode = ''; onCode(b.rawValue); });
     });
   }).catch(function(e){ sres('<span class="bad">讀相失敗：' + esc((e && e.name) || '') + '</span>'); });
@@ -1084,7 +1119,7 @@ $('spic').addEventListener('change', function(){
 var hist = [], hpos = -1, hReady = false, restoring = false, hLast = 0, HMAX = 60;
 function snapNow(){
   var c = collect(); delete c.savedAt; delete c.picked; delete c.status; delete c.exportId;
-  return JSON.stringify({ s:c, p:Object.keys(picked).sort(), sc:scans, mr:mready, pr:prompted });
+  return JSON.stringify({ s:c, p:Object.keys(picked).sort(), sc:scans, mr:mready, pr:prompted, mu:munr });
 }
 function histBtns(){ $('undo').disabled = hpos <= 0; $('redo').disabled = hpos >= hist.length - 1; }
 function histPush(){
@@ -1101,8 +1136,8 @@ function histGo(i){
   restoring = true;
   S = applySettings(o.s); S.status = st;
   picked = {}; o.p.forEach(function(k){ picked[k] = 1; });
-  scans = o.sc; mready = o.mr; prompted = o.pr;
-  persist(); lsSet(PKKEY, JSON.stringify(o.p)); lsSet(K_SC, JSON.stringify(scans)); lsSet(K_MR, JSON.stringify(mready)); lsSet(K_PR, JSON.stringify(prompted));
+  scans = o.sc; mready = o.mr; prompted = o.pr; munr = o.mu || {};
+  persist(); lsSet(PKKEY, JSON.stringify(o.p)); lsSet(K_SC, JSON.stringify(scans)); lsSet(K_MR, JSON.stringify(mready)); lsSet(K_PR, JSON.stringify(prompted)); lsSet(K_MU, JSON.stringify(munr));
   restoring = false; hpos = i;
   fullRender(); histBtns();
 }
@@ -1114,7 +1149,7 @@ fullRender();
 persist();
 hReady = true; hist = [snapNow()]; hpos = 0; histBtns();
 if (!lsOK) { dirty = true; $('sv').classList.add('dirty'); setTimeout(function(){ toast('呢個瀏覽模式唔可以自動記住設定同「已執」，請用 💾 備份', 3800); }, 800); }
-window.__PL = { camInit:camInit, histLen:function(){return hist.length;}, histPos:function(){return hpos;}, scan:onCode, scans:function(){return scans;}, S:function(){return S;}, rows:rows, matched:function(){return matched;}, picked:function(){return picked;} };
+window.__PL = { camInit:camInit, readyRow:readyRow, munr:function(){return munr;}, mready:function(){return mready;}, histLen:function(){return hist.length;}, histPos:function(){return hpos;}, scan:onCode, scans:function(){return scans;}, S:function(){return S;}, rows:rows, matched:function(){return matched;}, picked:function(){return picked;} };
 if (WEB) WEB.mount({ toast: toast });
 }
 </script>
